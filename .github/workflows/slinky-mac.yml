@@ -1,0 +1,25 @@
+name: Build Slinky for Mac
+
+on:
+  push:
+    paths:
+      - "slinky/**"
+      - ".github/workflows/slinky-mac.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Slinky.app
+        run: bash slinky/mac/build.sh
+      - name: Zip the app
+        run: cd slinky/mac/build && ditto -c -k --keepParent Slinky.app Slinky.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Slinky
+          path: slinky/mac/build/Slinky.zip
