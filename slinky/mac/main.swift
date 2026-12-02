@@ -31,6 +31,7 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var engaged = false       // we took focus from another app
     private var chordSince: Date?
     private var previousApp: NSRunningApplication?
+    private var lastMouse = NSPoint(x: -1, y: -1)
 
     private lazy var saveURL: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -140,8 +141,6 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         pinItem = item("Keep Board Grabbed", #selector(togglePinned))
         menu.addItem(pinItem)
         menu.addItem(.separator())
-        menu.addItem(item("Tidy Everything", #selector(tidyBoard)))
-        menu.addItem(item("Load PJ Example", #selector(loadExample)))
         menu.addItem(item("Clear Board…", #selector(clearBoard)))
         menu.addItem(item("Reveal Save File", #selector(revealSave)))
         menu.addItem(.separator())
@@ -169,6 +168,18 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let held = chordSince.map { Date().timeIntervalSince($0) > 0.12 } ?? false
         let want = shown && (held || busy || pinned)
         if want != active { setActive(want) }
+        if shown && !active { feedPointer() }
+    }
+
+    // While the board lets clicks through it gets no mouse events, so hand it the cursor
+    // position. Hovering over a box with more text than fits still opens it up.
+    private func feedPointer() {
+        let p = NSEvent.mouseLocation
+        if p == lastMouse { return }
+        lastMouse = p
+        let f = window.frame
+        let x = Int((p.x - f.minX).rounded()), y = Int((f.maxY - p.y).rounded())
+        web.evaluateJavaScript("window.slinky && window.slinky.pointer(\(x), \(y))", completionHandler: nil)
     }
 
     private func setActive(_ on: Bool) {
@@ -233,19 +244,10 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         tick()
     }
 
-    @objc private func tidyBoard() {
-        web.evaluateJavaScript("window.slinky && window.slinky.tidy()", completionHandler: nil)
-    }
-
-    @objc private func loadExample() {
-        if !shown { toggleShown() }
-        web.evaluateJavaScript("window.slinky && window.slinky.loadExample()", completionHandler: nil)
-    }
-
     @objc private func clearBoard() {
         let alert = NSAlert()
         alert.messageText = "Clear the board?"
-        alert.informativeText = "Every box and string goes. Grab the board and press ⌘Z to bring them back."
+        alert.informativeText = "Every box and line will be removed. Hold ⌃⌥ and press ⌘Z to undo."
         alert.addButton(withTitle: "Clear")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)
