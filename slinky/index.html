@@ -838,14 +838,14 @@ function loadExample(quiet) {
   N[root].collapsed = true;
   applyVisibility(); paint(root); render(); scheduleSave();
   setTimeout(() => { if (N[root] && N[root].collapsed) expand(root, true); }, 650);
-  if (!quiet) toast('Click the top box to snap its lid. Drag anything to swing it.');
+  if (!quiet) toast(NATIVE ? 'Hold ⌃⌥ and click the top box to snap its lid.' : 'Click the top box to snap its lid. Drag anything to swing it.', 3600);
 }
 
 /* ---------------- toast / help / busy ---------------- */
 let toastTimer = 0;
-function toast(msg) {
+function toast(msg, ms) {
   toastEl.textContent = msg; toastEl.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1700);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms || 1700);
 }
 function toggleHelp(force) { helpEl.hidden = force === undefined ? !helpEl.hidden : !force; }
 let busyState = false;
