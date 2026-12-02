@@ -68,9 +68,11 @@ body.native.active::before{
   box-shadow:inset 0 0 0 2px rgba(0,122,255,.45);
 }
 /* Over a wallpaper the lines need contrast without a hard outline: a stronger stroke plus a soft glow. */
-body.native{--line:#3a3a3c;--line-hover:#1d1d1f}
+body.native{--line:#3a3a3c;--line-hover:#1d1d1f;
+  --shadow:0 0 0 1px rgba(0,0,0,.10),0 2px 4px rgba(0,0,0,.07),0 6px 18px rgba(0,0,0,.12)}
 body.native #lines{filter:drop-shadow(0 0 1.5px var(--halo))}
-@media (prefers-color-scheme:dark){body.native{--line:#d1d1d6;--line-hover:#fff}}
+@media (prefers-color-scheme:dark){body.native{--line:#d1d1d6;--line-hover:#fff;
+  --shadow:0 0 0 1px rgba(255,255,255,.12),0 2px 4px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.45)}}
 body.in-halo{cursor:crosshair}
 body.moving,body.moving *{cursor:default}
 body.drawing,body.drawing *{cursor:crosshair}
@@ -163,6 +165,7 @@ body.passive #sel{display:none}
   -webkit-backdrop-filter:blur(20px) saturate(180%);backdrop-filter:blur(20px) saturate(180%);
 }
 #linehud{display:none;transform:translate(-50%,calc(-100% - 12px))}
+#linehud.beside{transform:translate(16px,-50%)}
 #linehud.on{display:flex}
 body.passive #linehud{display:none}
 .hud button{
@@ -411,7 +414,7 @@ function geom(rawPts, style) {
     }
     acc += seg;
   }
-  return {d:pathD(pts), hitD:pathD(full), heads, mid, end:full[full.length - 1], length:total};
+  return {d:pathD(pts), hitD:pathD(full), heads, mid, start:full[0], end:full[full.length - 1], length:total};
 }
 
 /* ---------------- blocks ---------------- */
@@ -531,8 +534,12 @@ function renderSel() {
   hudEl.classList.toggle('on', !!lineOn && !(gesture && gesture.started));
   if (lineOn) {
     const g = lineGeo[selected.id], l = L[selected.id];
-    hudEl.style.left = clamp(g.mid.x, 110, innerWidth - 110) + 'px';
-    hudEl.style.top = Math.max(56, g.mid.y) + 'px';
+    // Above a horizontal line, beside a vertical one, so the popover never sits on the line itself.
+    const span = {x:Math.abs(g.end.x - g.start.x), y:Math.abs(g.end.y - g.start.y)};
+    const beside = span.y > span.x && g.mid.x < innerWidth - 260;
+    hudEl.classList.toggle('beside', beside);
+    hudEl.style.left = (beside ? g.mid.x : clamp(g.mid.x, 110, innerWidth - 110)) + 'px';
+    hudEl.style.top = (beside ? g.mid.y : Math.max(56, g.mid.y)) + 'px';
     for (const bt of hudEl.querySelectorAll('[data-style]')) bt.classList.toggle('on', bt.dataset.style === l.style);
     ov.endgrab.style.display = 'block';
     ov.endgrab.setAttribute('cx', g.end.x); ov.endgrab.setAttribute('cy', g.end.y);
@@ -938,15 +945,20 @@ function moveBand(g, x, y) {
   ov.band.setAttribute('x', Math.min(g.sx, x)); ov.band.setAttribute('y', Math.min(g.sy, y));
   ov.band.setAttribute('width', Math.abs(x - g.sx)); ov.band.setAttribute('height', Math.abs(y - g.sy));
 }
-// A drag that starts just outside a box is a line while it stays straight and heads away from the box,
-// or whenever it reaches another box. Anything wider is a new box drawn beside it.
+// A drag that starts just outside a box is a line when it heads away from that side within a narrow
+// angle, or whenever it reaches another box. A clearly two-dimensional drag is a new box beside it.
+// Starting near the middle of a side (where the dot is) allows a sloppier line; starting near a
+// corner favors a box, since that is where a neighbouring box usually begins.
 function classify(g, x, y) {
   const dx = x - g.sx, dy = y - g.sy;
   if (g.corner) g.side = Math.abs(dy) >= Math.abs(dx) ? g.corner[0] : g.corner[1];
-  const n = NORM[g.side];
+  const n = NORM[g.side], b = B[g.id];
   const along = dx * n.x + dy * n.y, across = Math.abs(dx * n.y - dy * n.x);
+  const t = vert(g.side) ? (g.sx - b.x) / b.w : (g.sy - b.y) / b.h;
+  const middle = !g.corner && Math.abs(t - 0.5) <= 0.25;
+  const slope = middle ? 0.36 : 0.18, floor = middle ? 22 : 14;
   const overBox = !!blockAtPoint(x, y, g.id);
-  g.mode = overBox || (along > 0 && across < 24) ? 'line' : 'band';
+  g.mode = overBox || (along > 8 && across <= Math.max(floor, along * slope)) ? 'line' : 'band';
   return g.mode;
 }
 
