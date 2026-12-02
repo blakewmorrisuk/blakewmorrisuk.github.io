@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slinky</title>
+<meta name="description" content="Slinky: a flowchart on a string. Draw boxes, tie strings, swing the branches, snap the lids.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='3' width='22' height='11' rx='3.5' fill='%23f7f2e6' stroke='%231b1a17' stroke-width='2'/%3E%3Cpath d='M16 14c-6 1.6 6 3.2 0 4.8s6 3.2 0 4.8 6 3.2 0 4.4' fill='none' stroke='%23c9a85c' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --amber:#c9a85c;
+  --amber-soft:#e0c992;
+  --ui:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:"Iowan Old Style","Charter","Palatino Linotype","Palatino",Georgia,serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+body{
+  font-family:var(--ui);
+  -webkit-user-select:none;user-select:none;
+  -webkit-font-smoothing:antialiased;
+  touch-action:none;
+  cursor:default;
+}
+body.web{
+  background-color:#0a0a0b;
+  background-image:radial-gradient(rgba(232,228,216,.075) 1px,transparent 1.4px);
+  background-size:24px 24px;
+  color-scheme:dark;
+}
+/* Native overlay: glass until grabbed, then a faint amber frame says "you're holding it". */
+body.native.active::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:rgba(10,10,11,.045);
+  box-shadow:inset 0 0 0 2px rgba(201,168,92,.55),inset 0 0 90px rgba(201,168,92,.13);
+}
+body.on-wire{cursor:pointer}
+body.wiring,body.wiring .card{cursor:crosshair}
+body.dragging,body.dragging .card{cursor:grabbing}
+
+#wires{position:fixed;left:0;top:0;pointer-events:none;z-index:1}
+#board{position:fixed;inset:0;z-index:2;pointer-events:none}
+
+/* ---------- boxes ---------- */
+.node{
+  --fill:#f7f2e6;--bd:#1b1a17;--tx:#1b1a17;--throat:#121110;
+  position:absolute;left:0;top:0;z-index:2;
+  transform-origin:50% 0;will-change:transform;
+  pointer-events:auto;
+}
+.node.c-amber{--fill:#f3e3b8;--bd:#7a5a14;--tx:#2a2108}
+.node.c-red{--fill:#f4d5cf;--bd:#8a2b1d;--tx:#2b0f0a}
+.node.c-blue{--fill:#d6e2f2;--bd:#1f3f6b;--tx:#0e1d33}
+.node.c-green{--fill:#d7e8d3;--bd:#2c5a2a;--tx:#102410}
+.node.c-ink{--fill:#1b1a17;--bd:#c9a85c;--tx:#f7f2e6;--throat:#000}
+.node.gone{display:none}
+.node.sucking{z-index:1}
+.node.open{z-index:20}
+.node.editing{z-index:25}
+.node.dragging{z-index:30}
+
+.body{
+  position:relative;border-radius:13px 13px 8px 8px;
+  box-shadow:0 10px 26px rgba(0,0,0,.30),0 2px 5px rgba(0,0,0,.22);
+  transition:box-shadow .15s;
+}
+.card{
+  background:var(--fill);color:var(--tx);
+  border:2px solid var(--bd);border-bottom:0;border-radius:13px 13px 0 0;
+  padding:9px 10px 7px;
+  display:flex;align-items:center;justify-content:center;text-align:center;
+  cursor:grab;
+}
+.txt{
+  font-size:15px;line-height:1.22;font-weight:600;letter-spacing:.004em;
+  white-space:pre-wrap;overflow-wrap:break-word;hyphens:manual;min-width:1ch;outline:none;
+}
+.txt:empty::before{content:"Type here";opacity:.38;font-weight:500}
+.node.editing .body{box-shadow:0 0 0 3px rgba(224,201,146,.75),0 10px 26px rgba(0,0,0,.30)}
+.node.editing .card{cursor:text}
+.node.editing .txt{-webkit-user-select:text;user-select:text;cursor:text}
+.node.target .body{box-shadow:0 0 0 3px #e0c992,0 0 22px rgba(224,201,146,.55),0 10px 26px rgba(0,0,0,.30)}
+
+/* The lid: two bomb-bay doors hinged at the outer edges. */
+.lid{position:relative;height:10px;background:linear-gradient(var(--throat),#000);border-radius:0 0 8px 8px}
+.door{
+  position:absolute;top:0;height:100%;width:calc(50% + 0px);
+  background:var(--fill);border:2px solid var(--bd);border-top:0;
+  transition:transform .34s cubic-bezier(.34,1.56,.64,1);
+}
+.door.l{left:0;border-right:0;border-radius:0 0 0 8px;transform-origin:1px 1px}
+.door.r{right:0;border-left:0;border-radius:0 0 8px 0;transform-origin:calc(100% - 1px) 1px}
+.node.open .door.l{transform:rotate(106deg) scaleX(.58)}
+.node.open .door.r{transform:rotate(-106deg) scaleX(.58)}
+
+/* Collapsed: a little deck of cards peeking out under the lid, plus a count. */
+.stack{position:absolute;left:0;right:0;top:100%;height:0;display:none}
+.node.collapsed .stack{display:block}
+.node.open .stack{display:none}
+.stack::before,.stack::after{
+  content:"";position:absolute;height:7px;
+  background:var(--fill);border:2px solid var(--bd);border-top:0;border-radius:0 0 8px 8px;
+  box-shadow:0 4px 9px rgba(0,0,0,.28);
+}
+.stack::before{left:8px;right:8px;top:-1px}
+.stack::after{left:17px;right:17px;top:5px;z-index:-1}
+.badge{
+  position:absolute;top:-10px;right:-10px;display:none;
+  min-width:22px;height:22px;padding:0 6px;border-radius:11px;
+  background:var(--amber);color:#14120d;border:2px solid #14120d;
+  font:700 11.5px/18px var(--ui);text-align:center;
+  box-shadow:0 2px 6px rgba(0,0,0,.35);
+}
+.node.collapsed .badge{display:block}
+.node.open .badge{display:none}
+
+/* The knob you pull a string from. */
+.handle{
+  position:absolute;z-index:3;left:50%;top:calc(100% + 7px);
+  width:14px;height:14px;margin-left:-7px;border-radius:50%;
+  background:#0a0a0b;border:2px solid var(--amber);
+  opacity:0;transform:scale(.5);transition:opacity .15s,transform .15s;
+  cursor:crosshair;
+}
+.node.collapsed .handle{top:calc(100% + 16px)}
+.node::after{content:"";position:absolute;z-index:2;left:calc(50% - 18px);width:36px;top:100%;height:30px}
+body.active .node:hover .handle,.node.wiring .handle{opacity:1;transform:scale(1)}
+body.passive .handle,.node.editing .handle,.node.sucking .handle{display:none}
+
+/* ---------- chrome ---------- */
+#band{
+  position:fixed;display:none;z-index:40;pointer-events:none;
+  border:2px dashed rgba(224,201,146,.9);background:rgba(201,168,92,.08);border-radius:13px;
+}
+#toast{
+  position:fixed;left:50%;top:20px;z-index:60;pointer-events:none;
+  transform:translate(-50%,-8px);opacity:0;transition:opacity .18s,transform .18s;
+  background:rgba(16,15,13,.93);color:#efe9da;border:1px solid rgba(201,168,92,.45);
+  padding:8px 15px;border-radius:999px;font:600 13px/1.25 var(--ui);white-space:nowrap;
+  box-shadow:0 8px 24px rgba(0,0,0,.35);
+}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#help{
+  position:fixed;right:18px;bottom:18px;z-index:50;width:372px;max-height:calc(100vh - 36px);overflow:auto;
+  background:rgba(14,13,12,.95);color:#e8e4d8;border:1px solid rgba(201,168,92,.32);border-radius:16px;
+  padding:16px 18px 12px;font:13px/1.4 var(--ui);box-shadow:0 18px 50px rgba(0,0,0,.5);
+  -webkit-user-select:text;user-select:text;cursor:auto;
+}
+#help[hidden]{display:none}
+#help h2{margin:0 0 8px;font:600 22px/1.1 var(--serif);color:#f3ecd9}
+#help h2 span{font:500 12.5px var(--ui);color:#aaa494;margin-left:6px}
+#help p{margin:0 0 10px;color:#cfc8b6}
+#help dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0 0 10px}
+#help dt{color:var(--amber-soft);font-weight:600;white-space:nowrap}
+#help dd{margin:0;color:#d9d3c3}
+#help .foot{color:#8f8a7c;font-size:12px;margin:0}
+kbd{font:600 11px var(--ui);background:rgba(232,228,216,.1);border:1px solid rgba(232,228,216,.2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:#f1ead8}
+body.web .native-only{display:none}
+body.passive #help{display:none}
+
+#bar{
+  position:fixed;left:18px;bottom:16px;z-index:50;display:flex;align-items:center;gap:6px;color:#e8e4d8;
+}
+#bar .mark{font:500 27px/1 var(--serif);margin-right:6px;letter-spacing:.01em;color:#f1ead8}
+#bar .tag{font:500 12px var(--ui);color:#8f8a7c;margin-right:10px}
+#bar button{
+  font:600 12px var(--ui);color:#e8e4d8;background:rgba(232,228,216,.06);
+  border:1px solid rgba(232,228,216,.15);border-radius:999px;padding:6px 11px;cursor:pointer;
+}
+#bar button:hover{border-color:var(--amber);color:#fff}
+body.native #bar{display:none}
+@media (max-width:720px){#bar .tag{display:none}#help{width:calc(100vw - 36px)}}
+</style>
+</head>
+<body>
+<canvas id="wires"></canvas>
+<div id="board"></div>
+<div id="band"></div>
+<div id="toast"></div>
+<aside id="help" hidden>
+  <h2>Slinky <span>a flowchart on a string</span></h2>
+  <p class="native-only">Hold <kbd>⌃</kbd><kbd>⌥</kbd> to grab the board. Let go and it turns back into glass. Menu bar icon: Keep Board Grabbed.</p>
+  <dl>
+    <dt>Drag empty space</dt><dd>New box, sized to your drag</dd>
+    <dt>Double-click space</dt><dd>Quick box</dd>
+    <dt>Double-click a box</dt><dd>Edit. <kbd>Enter</kbd> finishes, <kbd>⇧</kbd><kbd>Enter</kbd> adds a line, <kbd>Tab</kbd> sprouts a child</dd>
+    <dt>Drag a box</dt><dd>It swings and its kids dangle</dd>
+    <dt>Click a box with kids</dt><dd>Snap the lid shut, or pop it open</dd>
+    <dt><kbd>⇧</kbd> click</dt><dd>Open the whole branch at once</dd>
+    <dt>Drag the knob</dt><dd>Draw a string from a box. Drop it on a box to tie them, or on empty space to sprout a new box. <kbd>⇧</kbd> drag works too</dd>
+    <dt>Click or scroll a string</dt><dd>Dial the style: arrow, line, dashed, dotted, two-way, coil, bold</dd>
+    <dt>Scroll a box</dt><dd>Dial the color</dd>
+    <dt>Hover a box</dt><dd><kbd>Tab</kbd> child, <kbd>C</kbd> color, <kbd>T</kbd> tidy, <kbd>Space</kbd> lid, <kbd>Delete</kbd> remove</dd>
+    <dt>Hover a string</dt><dd><kbd>Delete</kbd> cuts it</dd>
+    <dt><kbd>⌘</kbd><kbd>Z</kbd></dt><dd>Undo. <kbd>⇧</kbd><kbd>⌘</kbd><kbd>Z</kbd> redoes</dd>
+  </dl>
+  <p class="foot">Press <kbd>?</kbd> to hide this.</p>
+</aside>
+<footer id="bar">
+  <span class="mark">Slinky</span><span class="tag">a flowchart on a string</span>
+  <button data-act="example">PJ example</button>
+  <button data-act="tidy">Tidy</button>
+  <button data-act="clear">Clear</button>
+  <button data-act="export">Export</button>
+  <button data-act="import">Import</button>
+  <button data-act="help" title="Controls">?</button>
+</footer>
+<input id="file" type="file" accept="application/json,.json" hidden>
+<script>
+(() => {
+'use strict';
+
+/* ================================================================
+   Slinky: a flowchart on a string.
+   State is plain JSON (nodes + cross-links). Physics lives in `rt`.
+   Every node's (x, y) is its TOP-CENTER, which is also its pivot.
+   ================================================================ */
+
+const NATIVE = !!window.SLINKY_NATIVE;
+const STORE_KEY = 'slinky.board.v1';
+const COLORS = ['paper', 'amber', 'red', 'blue', 'green', 'ink'];
+const COLOR_NAMES = {paper:'Paper', amber:'Amber', red:'Brick', blue:'Slate', green:'Moss', ink:'Ink'};
+const STYLES = [
+  {id:'arrow',  name:'Arrow'},
+  {id:'line',   name:'Plain line'},
+  {id:'dashed', name:'Dashed arrow'},
+  {id:'dotted', name:'Dotted'},
+  {id:'two',    name:'Two-way'},
+  {id:'coil',   name:'Coil'},
+  {id:'bold',   name:'Bold arrow'},
+];
+const GAP_X = 20, GAP_Y = 58;
+const WIRE = '#c9a24c', WIRE_HOT = '#f2d58f', HALO = 'rgba(8,8,9,.5)';
+
+const body = document.body;
+body.classList.add(NATIVE ? 'native' : 'web');
+body.classList.add(NATIVE ? 'passive' : 'active');
+const board = document.getElementById('board');
+const cv = document.getElementById('wires');
+const ctx = cv.getContext('2d');
+const bandEl = document.getElementById('band');
+const toastEl = document.getElementById('toast');
+const helpEl = document.getElementById('help');
+const fileEl = document.getElementById('file');
+
+let state = {v:1, seq:1, nodes:{}, extras:[]};
+let N = state.nodes;
+const rt = {};
+let kids = {}, order = [];
+
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const post = (m) => { try { window.webkit.messageHandlers.slinky.postMessage(m); } catch (_) {} };
+const uid = () => 'n' + (state.seq++).toString(36);
+
+/* ---------------- structure ---------------- */
+function restructure() {
+  kids = {};
+  for (const id in N) kids[id] = [];
+  const roots = [];
+  for (const id in N) {
+    const p = N[id].parent;
+    if (p && N[p] && p !== id) kids[p].push(id); else { N[id].parent = null; roots.push(id); }
+  }
+  for (const id in kids) kids[id].sort((a, b) => N[a].rx - N[b].rx);
+  order = [];
+  const q = roots.slice();
+  while (q.length) { const id = q.shift(); order.push(id); for (const k of kids[id]) q.push(k); }
+  if (order.length < Object.keys(N).length) {            // a cycle sneaked in: cut it loose
+    const seen = new Set(order);
+    for (const id in N) if (!seen.has(id)) N[id].parent = null;
+    restructure();
+  }
+}
+function descendants(id) {
+  const out = [], st = kids[id].slice();
+  while (st.length) { const c = st.pop(); out.push(c); for (const k of kids[c]) st.push(k); }
+  return out;
+}
+function isAncestor(a, b) { let p = N[b] && N[b].parent; while (p) { if (p === a) return true; p = N[p].parent; } return false; }
+function hiddenByAncestor(id) { let p = N[id].parent; while (p) { if (N[p].collapsed) return true; p = N[p].parent; } return false; }
+function depth(id) { let d = 0, p = N[id].parent; while (p) { d++; p = N[p].parent; } return d; }
+
+/* ---------------- DOM ---------------- */
+function makeEl(id) {
+  const el = document.createElement('div');
+  el.className = 'node';
+  el.dataset.id = id;
+  el.innerHTML = '<div class="body"><div class="card"><div class="txt"></div></div>' +
+    '<div class="lid"><i class="door l"></i><i class="door r"></i></div></div>' +
+    '<div class="stack"></div><b class="badge"></b><i class="handle" title="Drag to draw a string"></i>';
+  board.appendChild(el);
+  return el;
+}
+function freshRt(id) {
+  return rt[id] = {vx:0, vy:0, th:0, om:0, axs:0, vis:1, vis0:1, mode:'live', delay:0, t:0,
+                   el:makeEl(id), h:N[id].h, drag:null, into:null, from:null, doorUntil:0, open:false};
+}
+function paint(id) {
+  const n = N[id], r = rt[id]; if (!n || !r) return;
+  const el = r.el;
+  for (const c of COLORS) el.classList.toggle('c-' + c, n.color === c);
+  el.style.width = n.w + 'px';
+  const card = el.firstChild.firstChild;
+  card.style.minHeight = Math.max(24, n.h - 10) + 'px';
+  const t = card.firstChild;
+  if (editing !== id) t.textContent = n.text;
+  t.style.fontSize = n.fs + 'px';
+  const has = kids[id] && kids[id].length > 0;
+  el.classList.toggle('collapsed', !!n.collapsed && has);
+  el.querySelector('.badge').textContent = n.collapsed && has ? descendants(id).length : '';
+}
+function measure(id) { const r = rt[id]; const h = r.el.firstChild.offsetHeight; if (h > 0) r.h = h; }
+function remeasure(id) {
+  const r = rt[id]; if (!r) return;
+  const old = r.h; measure(id);
+  const dh = r.h - old;
+  if (dh) { for (const k of kids[id]) if (N[k].ry > 0) N[k].ry += dh; wake(); }
+}
+function applyVisibility() {
+  for (const id of order) {
+    const r = rt[id], hid = hiddenByAncestor(id);
+    r.mode = hid ? 'gone' : 'live'; r.vis = hid ? 0 : 1; r.delay = 0; r.t = 0;
+    r.el.classList.toggle('gone', hid);
+    r.el.classList.remove('sucking', 'open'); r.open = false; r.doorUntil = 0;
+  }
+}
+function rebuild() {
+  restructure();
+  for (const id in rt) if (!N[id]) { rt[id].el.remove(); delete rt[id]; }
+  const fresh = new Set();
+  for (const id of order) {
+    if (!rt[id]) { freshRt(id); fresh.add(id); }
+    rt[id].el.classList.remove('gone');
+    paint(id);
+  }
+  for (const id of order) measure(id);
+  for (const id of order) {                         // new kids start at their rest spot
+    const n = N[id];
+    if (fresh.has(id) && n.parent) { const p = N[n.parent]; n.x = p.x + n.rx; n.y = p.y + n.ry; }
+    if (!n.parent) { n.x = clamp(n.x, 40, W - 40); n.y = clamp(n.y, 8, H - 60); }
+  }
+  applyVisibility();
+  render();
+  wake();
+}
+
+/* ---------------- physics ---------------- */
+let W = innerWidth, H = innerHeight, dpr = 1;
+let awake = false, last = 0, now = 0;
+
+function wake() { if (!awake) { awake = true; last = performance.now(); requestAnimationFrame(frame); } }
+function frame(ts) {
+  const dt = clamp((ts - last) / 1000, 1 / 500, 1 / 30); last = ts;
+  now += dt;
+  const sub = Math.max(1, Math.ceil(dt * 240)), h = dt / sub;
+  let e = 0;
+  for (let i = 0; i < sub; i++) e = step(h);
+  render();
+  if (e < 0.02 && !gesture) { awake = false; scheduleSave(); return; }
+  requestAnimationFrame(frame);
+}
+function mouth(id) {
+  const n = N[id], r = rt[id], h = r.h * r.vis;
+  return {x: n.x - h * Math.sin(r.th), y: n.y + h * Math.cos(r.th)};
+}
+function sway(r, ax, h) {
+  // A pendulum hung from the top-center. Rightward acceleration tips the bottom left.
+  r.axs += (ax - r.axs) * Math.min(1, h * 25);
+  const al = -55 * r.th - 3.4 * r.om + 0.0009 * r.axs;
+  r.om += al * h; r.th += r.om * h;
+  if (r.th > 0.4) { r.th = 0.4; if (r.om > 0) r.om = 0; }
+  else if (r.th < -0.4) { r.th = -0.4; if (r.om < 0) r.om = 0; }
+}
+function step(h) {
+  let e = 0;
+  for (const id of order) {
+    const n = N[id], r = rt[id];
+    if (r.mode === 'gone') continue;
+    if (r.doorUntil > now) e += 1;
+    let tx, ty, k, c;
+    if (r.mode === 'in') {                                   // being slurped up into an ancestor
+      r.t += h; e += 1;
+      if (!N[r.into] || rt[r.into].mode === 'gone') { r.t = 1; }
+      const m = N[r.into] ? mouth(r.into) : {x:n.x, y:n.y};
+      tx = m.x; ty = m.y - 24;
+      k = 260 + 3400 * r.t; c = 2 * Math.sqrt(k) * 0.9;
+      r.vis = r.vis0 * Math.max(0, 1 - r.t / 0.42);
+      if (r.t > 0.5) { r.mode = 'gone'; r.vis = 0; r.el.classList.add('gone'); r.el.classList.remove('sucking'); continue; }
+    } else if (r.mode === 'out' && r.delay > 0) {           // waiting in the throat for its turn
+      r.delay -= h; e += 1;
+      const src = r.from && N[r.from] ? r.from : n.parent;
+      const m = src ? mouth(src) : {x:n.x, y:n.y};
+      n.x = m.x; n.y = m.y - 20; r.vx = r.vy = r.th = r.om = r.axs = 0; r.vis = 0;
+      continue;
+    } else {
+      if (r.mode === 'out') {
+        r.t += h; e += 1;
+        r.vis = Math.min(1, r.t / 0.3);
+        if (r.t > 0.5) { r.mode = 'live'; r.vis = 1; r.el.classList.remove('sucking'); }
+      }
+      const p = n.parent ? N[n.parent] : null;
+      if (r.drag) { tx = r.drag.tx; ty = r.drag.ty; k = 1800; c = 76; }
+      else if (p) { tx = p.x + n.rx; ty = p.y + n.ry; k = 150; c = r.mode === 'out' ? 13 : 10.5; }
+      else {                                                   // free root: glide to a stop, stay on screen
+        const f = Math.exp(-9 * h), ax = -9 * r.vx;
+        r.vx *= f; r.vy *= f; n.x += r.vx * h; n.y += r.vy * h;
+        if (n.x < 16) { n.x = 16; r.vx = Math.abs(r.vx) * 0.3; }
+        if (n.x > W - 16) { n.x = W - 16; r.vx = -Math.abs(r.vx) * 0.3; }
+        if (n.y < 4) { n.y = 4; r.vy = Math.abs(r.vy) * 0.3; }
+        if (n.y > H - 30) { n.y = H - 30; r.vy = -Math.abs(r.vy) * 0.3; }
+        sway(r, ax, h);
+        e += (Math.abs(r.vx) + Math.abs(r.vy)) * 0.01 + Math.abs(r.om) + Math.abs(r.th) * 8;
+        continue;
+      }
+    }
+    const ax = k * (tx - n.x) - c * r.vx, ay = k * (ty - n.y) - c * r.vy;
+    r.vx += ax * h; r.vy += ay * h;
+    n.x += r.vx * h; n.y += r.vy * h;
+    sway(r, ax, h);
+    e += (Math.abs(r.vx) + Math.abs(r.vy)) * 0.01 + Math.abs(r.om) + Math.abs(r.th) * 8 +
+         (Math.abs(tx - n.x) + Math.abs(ty - n.y)) * 0.02;
+  }
+  return e;
+}
+const backOut = (t) => { const s = 1.70158, u = t - 1; return 1 + (s + 1) * u * u * u + s * u * u; };
+function render() {
+  for (const id of order) {
+    const n = N[id], r = rt[id];
+    if (r.mode === 'gone') continue;
+    const s = r.vis >= 1 ? 1 : r.mode === 'in' ? r.vis : Math.max(0, backOut(r.vis));
+    r.el.style.transform = 'translate(' + (n.x - n.w / 2).toFixed(2) + 'px,' + n.y.toFixed(2) + 'px) rotate(' +
+      r.th.toFixed(4) + 'rad) scale(' + s.toFixed(3) + ')';
+    r.el.style.opacity = r.vis >= 1 ? '' : Math.min(1, r.vis * 2).toFixed(3);
+    const open = r.doorUntil > now;
+    if (open !== r.open) { r.open = open; r.el.classList.toggle('open', open); }
+  }
+  drawWires();
+}
+
+/* ---------------- lids ---------------- */
+function collapse(id) {
+  const n = N[id]; if (!kids[id].length || n.collapsed) return;
+  n.collapsed = true;
+  for (const d of descendants(id)) {
+    const r = rt[d]; if (r.mode === 'gone') continue;
+    r.mode = 'in'; r.into = id; r.t = 0; r.vis0 = r.vis; r.delay = 0; r.drag = null;
+    r.el.classList.add('sucking');
+  }
+  rt[id].doorUntil = now + 0.62;
+  paint(id); wake(); scheduleSave();
+}
+function expand(id, deep) {
+  const n = N[id]; if (!kids[id].length) return;
+  n.collapsed = false;
+  const set = new Set(descendants(id));
+  if (deep) for (const d of set) N[d].collapsed = false;
+  const ds = order.filter((x) => set.has(x));
+  const wasGone = new Set(ds.filter((d) => rt[d].mode === 'gone'));
+  const base = depth(id);
+  let maxDelay = 0;
+  for (const d of ds) {
+    const r = rt[d];
+    if (hiddenByAncestor(d)) continue;
+    if (wasGone.has(d)) {
+      let a = N[d].parent; while (a !== id && wasGone.has(a)) a = N[a].parent;
+      r.mode = 'out'; r.from = a; r.t = 0; r.vis = 0; r.vx = r.vy = r.th = r.om = r.axs = 0;
+      r.delay = 0.08 + (depth(d) - base - 1) * 0.075;
+      r.el.classList.remove('gone'); r.el.classList.add('sucking');
+      measure(d);
+      const m = mouth(a); N[d].x = m.x; N[d].y = m.y - 20;
+      rt[a].doorUntil = Math.max(rt[a].doorUntil, now + 0.5 + r.delay);
+    } else if (r.mode === 'in') {
+      r.mode = 'out'; r.from = id; r.delay = 0; r.t = r.vis * 0.3;
+    }
+    maxDelay = Math.max(maxDelay, r.delay);
+  }
+  for (const d of ds) paint(d);
+  rt[id].doorUntil = Math.max(rt[id].doorUntil, now + 0.55 + maxDelay);
+  paint(id); wake(); scheduleSave();
+}
+function toggle(id, deep) {
+  const n = N[id]; if (!n || !kids[id].length) return;
+  if (n.collapsed) expand(id, deep);
+  else if (deep && descendants(id).some((d) => N[d].collapsed)) expand(id, true);
+  else collapse(id);
+}
+
+/* ---------------- layout ---------------- */
+function tidy(id, ignoreCollapsed) {
+  const wOf = {};
+  const ks = (i) => (N[i].collapsed && !ignoreCollapsed) ? [] : kids[i];
+  const span = (i) => {
+    const k = ks(i); if (!k.length) return wOf[i] = N[i].w;
+    let s = GAP_X * (k.length - 1); for (const c of k) s += span(c);
+    return wOf[i] = Math.max(N[i].w, s);
+  };
+  const place = (i) => {
+    const k = ks(i); if (!k.length) return;
+    let tot = GAP_X * (k.length - 1); for (const c of k) tot += wOf[c];
+    let x = -tot / 2;
+    for (const c of k) { N[c].rx = x + wOf[c] / 2; N[c].ry = rt[i].h + GAP_Y; x += wOf[c] + GAP_X; place(c); }
+  };
+  span(id); place(id);
+}
+function tidyAll() { for (const id of order) if (!N[id].parent) tidy(id); wake(); scheduleSave(); }
+
+/* ---------------- strings (canvas) ---------------- */
+let geo = [];
+function resize() {
+  dpr = window.devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  for (const id in N) if (!N[id].parent) { N[id].x = clamp(N[id].x, 40, W - 40); N[id].y = clamp(N[id].y, 8, H - 60); }
+  wake(); render();
+}
+function boxOf(id) {
+  const n = N[id], r = rt[id], s = r.vis, hh = r.h * s;
+  return {w:n.w * s, h:hh, cx:n.x - (hh / 2) * Math.sin(r.th), cy:n.y + (hh / 2) * Math.cos(r.th)};
+}
+function clipToBox(cx, cy, tx, ty, b) {
+  const dx = tx - cx, dy = ty - cy, hw = b.w / 2 + 4, hh = b.h / 2 + 4;
+  const s = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity, 1);
+  return {x:cx + dx * s, y:cy + dy * s};
+}
+function straight(a, b) {
+  return {ax:a.x, ay:a.y, c1x:a.x + (b.x - a.x) / 3, c1y:a.y + (b.y - a.y) / 3,
+          c2x:a.x + 2 * (b.x - a.x) / 3, c2y:a.y + 2 * (b.y - a.y) / 3, bx:b.x, by:b.y};
+}
+function treeCurve(id) {
+  const n = N[id], r = rt[id], pr = rt[n.parent];
+  const m = mouth(n.parent);
+  if (n.y < m.y + 10) {                                   // child hoisted above the lid: go center to center
+    const A = boxOf(n.parent), B = boxOf(id);
+    return straight(clipToBox(A.cx, A.cy, B.cx, B.cy, A), clipToBox(B.cx, B.cy, A.cx, A.cy, B));
+  }
+  const d = Math.max(22, (n.y - m.y) * 0.5);
+  const lx = clamp((r.vx - pr.vx) * 0.05, -50, 50), ly = clamp((r.vy - pr.vy) * 0.05, -50, 50);
+  return {ax:m.x, ay:m.y,
+          c1x:m.x - Math.sin(pr.th) * d - lx * 0.5, c1y:m.y + Math.cos(pr.th) * d - ly * 0.5,
+          c2x:n.x + Math.sin(r.th) * d - lx,        c2y:n.y - Math.cos(r.th) * d - ly,
+          bx:n.x, by:n.y};
+}
+function extraCurve(x) {
+  const A = boxOf(x.from), B = boxOf(x.to);
+  const a = clipToBox(A.cx, A.cy, B.cx, B.cy, A), b = clipToBox(B.cx, B.cy, A.cx, A.cy, B);
+  const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, bow = Math.min(60, L * 0.16);
+  const mx = (a.x + b.x) / 2 - (dy / L) * bow, my = (a.y + b.y) / 2 + (dx / L) * bow;
+  return {ax:a.x, ay:a.y, c1x:a.x + (mx - a.x) * 2 / 3, c1y:a.y + (my - a.y) * 2 / 3,
+          c2x:b.x + (mx - b.x) * 2 / 3, c2y:b.y + (my - b.y) * 2 / 3, bx:b.x, by:b.y};
+}
+function bez(c, t) {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+  return {x:a * c.ax + b * c.c1x + d * c.c2x + e * c.bx, y:a * c.ay + b * c.c1y + d * c.c2y + e * c.by};
+}
+function sample(c, n) { const out = []; for (let i = 0; i <= n; i++) out.push(bez(c, i / n)); return out; }
+function coilPath(c) {
+  // A slinky seen from the side: a prolate cycloid riding the curve. The coil count is fixed,
+  // so stretching the string spreads the loops and squashing it bunches them up.
+  const S = 48, P = sample(c, S), acc = [0];
+  for (let i = 1; i <= S; i++) acc.push(acc[i - 1] + Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y));
+  const L = acc[S];
+  ctx.moveTo(P[0].x, P[0].y);
+  if (L < 8) { ctx.lineTo(P[S].x, P[S].y); return; }
+  const loops = 12, steps = loops * 18, R = 6;
+  let j = 0;
+  for (let i = 1; i <= steps; i++) {
+    const f = i / steps, t = f * loops * Math.PI * 2, s = f * L;
+    while (j < S - 1 && acc[j + 1] < s) j++;
+    const seg = (acc[j + 1] - acc[j]) || 1, g = (s - acc[j]) / seg;
+    const x = P[j].x + (P[j + 1].x - P[j].x) * g, y = P[j].y + (P[j + 1].y - P[j].y) * g;
+    const ux = (P[j + 1].x - P[j].x) / seg, uy = (P[j + 1].y - P[j].y) / seg;
+    const rr = R * Math.min(1, s / 14, (L - s) / 14);
+    const along = -rr * Math.sin(t), across = rr * Math.cos(t);
+    ctx.lineTo(x + ux * along - uy * across, y + uy * along + ux * across);
+  }
+}
+function arrowHead(x, y, dx, dy, s, col) {
+  let L = Math.hypot(dx, dy); if (L < 0.01) { dx = 0; dy = 1; L = 1; }
+  dx /= L; dy /= L;
+  const bx = x - dx * s, by = y - dy * s, nx = -dy * s * 0.55, ny = dx * s * 0.55;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx + nx, by + ny); ctx.lineTo(bx - nx, by - ny); ctx.closePath();
+  ctx.setLineDash([]); ctx.lineWidth = 3; ctx.strokeStyle = HALO; ctx.stroke();
+  ctx.fillStyle = col; ctx.fill();
+}
+function strokeWire(c, style, alpha, hot) {
+  ctx.save();
+  ctx.globalAlpha = alpha; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  const coil = style === 'coil', bold = style === 'bold', dotted = style === 'dotted';
+  const lw = bold ? 4.4 : coil ? 1.8 : dotted ? 3.6 : 2.3;
+  const dash = style === 'dashed' ? [9, 7] : dotted ? [0.1, 8] : [];
+  const col = hot ? WIRE_HOT : WIRE;
+  ctx.beginPath();
+  if (coil) coilPath(c); else { ctx.moveTo(c.ax, c.ay); ctx.bezierCurveTo(c.c1x, c.c1y, c.c2x, c.c2y, c.bx, c.by); }
+  ctx.setLineDash(dash);
+  if (hot) { ctx.strokeStyle = 'rgba(242,213,143,.2)'; ctx.lineWidth = lw + 10; ctx.stroke(); }
+  ctx.strokeStyle = HALO; ctx.lineWidth = lw + 3.4; ctx.stroke();
+  ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.stroke();
+  const s = bold ? 14 : 10;
+  if (style === 'arrow' || style === 'dashed' || style === 'bold' || style === 'two')
+    arrowHead(c.bx, c.by, c.bx - c.c2x, c.by - c.c2y, s, col);
+  if (style === 'two') arrowHead(c.ax, c.ay, c.ax - c.c1x, c.ay - c.c1y, s, col);
+  ctx.restore();
+}
+const sameWire = (a, b) => a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id && a.i === b.i);
+function drawWires() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  geo = [];
+  for (const id of order) {
+    const n = N[id]; if (!n.parent) continue;
+    const r = rt[id], pr = rt[n.parent];
+    if (r.mode === 'gone' || pr.mode === 'gone' || (r.mode === 'out' && r.delay > 0)) continue;
+    const a = Math.min(r.vis, pr.vis); if (a < 0.02) continue;
+    const c = treeCurve(id), w = {kind:'tree', id};
+    strokeWire(c, n.style, a, sameWire(hoverWire, w));
+    if (r.mode === 'live') geo.push({w, pts:sample(c, 24)});
+  }
+  state.extras.forEach((x, i) => {
+    const A = rt[x.from], B = rt[x.to]; if (!A || !B || A.mode === 'gone' || B.mode === 'gone') return;
+    const a = Math.min(A.vis, B.vis); if (a < 0.02) return;
+    const c = extraCurve(x), w = {kind:'extra', i};
+    strokeWire(c, x.style, a * 0.95, sameWire(hoverWire, w));
+    geo.push({w, pts:sample(c, 24)});
+  });
+  if (gesture && gesture.type === 'wire' && gesture.moved && N[gesture.id]) {
+    const m = mouth(gesture.id), d = Math.max(30, Math.abs(py - m.y) * 0.5);
+    strokeWire({ax:m.x, ay:m.y, c1x:m.x, c1y:m.y + d, c2x:px, c2y:py - d, bx:px, by:py}, 'dashed', 0.95, true);
+  }
+}
+function segDist(x, y, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+  const t = L ? clamp(((x - a.x) * dx + (y - a.y) * dy) / L, 0, 1) : 0;
+  return Math.hypot(x - (a.x + dx * t), y - (a.y + dy * t));
+}
+function wireAt(x, y) {
+  let best = null, bd = 7;
+  for (const g of geo) for (let i = 1; i < g.pts.length; i++) {
+    const d = segDist(x, y, g.pts[i - 1], g.pts[i]); if (d < bd) { bd = d; best = g.w; }
+  }
+  return best;
+}
+
+/* ---------------- editing ---------------- */
+let editing = null, editNew = false, editBefore = null;
+function startEdit(id, isNew) {
+  if (editing) commitEdit();
+  const r = rt[id]; if (!r || r.mode === 'gone' || r.mode === 'in') return;
+  editing = id; editNew = !!isNew; sel = id;
+  editBefore = isNew ? null : snap();
+  const t = r.el.querySelector('.txt');
+  t.contentEditable = 'plaintext-only';
+  if (t.contentEditable !== 'plaintext-only') t.contentEditable = 'true';
+  r.el.classList.add('editing');
+  t.focus({preventScroll:true});
+  const range = document.createRange(); range.selectNodeContents(t);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(range);
+  setBusy();
+}
+function commitEdit() {
+  const id = editing; if (!id) return;
+  editing = null;
+  if (!N[id] || !rt[id]) { setBusy(); return; }
+  const r = rt[id], t = r.el.querySelector('.txt');
+  const text = t.innerText.replace(/ /g, ' ').replace(/\n+$/, '');
+  t.contentEditable = 'false'; t.blur(); r.el.classList.remove('editing');
+  try { getSelection().removeAllRanges(); } catch (_) {}
+  if (!text.trim() && editNew && !kids[id].length) {        // an empty new box just evaporates
+    const p = N[id].parent;
+    r.el.remove(); delete rt[id]; delete N[id];
+    state.extras = state.extras.filter((x) => x.from !== id && x.to !== id);
+    undoStack.pop();
+    restructure(); if (p && N[p]) paint(p);
+    scheduleSave(); setBusy(); wake(); return;
+  }
+  if (text !== N[id].text) { if (editBefore) pushUndo(editBefore); N[id].text = text; }
+  paint(id); remeasure(id); scheduleSave(); setBusy(); wake();
+}
+
+/* ---------------- edits ---------------- */
+function addNode(o) {
+  const id = uid();
+  N[id] = {id, text:o.text || '', x:o.x, y:o.y, w:o.w || 170, h:o.h || 44, parent:o.parent || null,
+           rx:o.rx || 0, ry:o.ry || 0, collapsed:false, color:o.color || 'paper', style:o.style || 'arrow', fs:o.fs || 15};
+  restructure();
+  const r = freshRt(id);
+  paint(id); measure(id);
+  r.mode = 'out'; r.vis = 0; r.t = 0; r.delay = 0;
+  if (o.parent) paint(o.parent);
+  render(); wake(); scheduleSave();
+  return id;
+}
+function addChild(id) {
+  const p = N[id]; if (!p) return;
+  if (p.collapsed) expand(id, false);
+  checkpoint();
+  let rx = 0;
+  if (kids[id].length) rx = Math.max(...kids[id].map((k) => N[k].rx + N[k].w / 2)) + GAP_X + 75;
+  const ry = rt[id].h + GAP_Y, m = mouth(id);
+  const nid = addNode({parent:id, x:m.x, y:m.y - 20, rx, ry, w:150, h:40, fs:14});
+  rt[nid].el.classList.add('sucking');                       // drops out of the lid
+  rt[id].doorUntil = now + 0.45;
+  startEdit(nid, true);
+}
+function deleteNode(id) {
+  if (!N[id]) return;
+  checkpoint();
+  const all = [id, ...descendants(id)], set = new Set(all), p = N[id].parent;
+  for (const d of all) { rt[d].el.remove(); delete rt[d]; delete N[d]; }
+  state.extras = state.extras.filter((x) => !set.has(x.from) && !set.has(x.to));
+  if (set.has(hoverNode)) hoverNode = null;
+  if (set.has(sel)) sel = null;
+  restructure(); if (p && N[p]) paint(p);
+  scheduleSave(); wake();
+  toast(all.length > 1 ? 'Removed ' + all.length + ' boxes. ⌘Z brings them back.' : 'Removed. ⌘Z brings it back.');
+}
+function deleteWire(w) {
+  checkpoint();
+  if (w.kind === 'tree' && N[w.id]) {
+    const p = N[w.id].parent; N[w.id].parent = null; restructure(); if (N[p]) paint(p);
+  } else if (w.kind === 'extra') state.extras.splice(w.i, 1);
+  hoverWire = null; body.classList.remove('on-wire');
+  scheduleSave(); wake(); render();
+  toast('String cut');
+}
+function cycleColor(id, dir) {
+  const n = N[id]; if (!n) return;
+  n.color = COLORS[(COLORS.indexOf(n.color) + dir + COLORS.length) % COLORS.length];
+  paint(id); scheduleSave();
+  toast('Color: ' + COLOR_NAMES[n.color]);
+}
+function dialWire(w, dir) {
+  const obj = w.kind === 'tree' ? N[w.id] : state.extras[w.i]; if (!obj) return;
+  const i = STYLES.findIndex((s) => s.id === obj.style);
+  const s = STYLES[(i + dir + STYLES.length) % STYLES.length];
+  obj.style = s.id;
+  scheduleSave(); render();
+  toast('String: ' + s.name);
+}
+
+/* ---------------- undo ---------------- */
+const undoStack = [], redoStack = [];
+const snap = () => JSON.stringify(state);
+function pushUndo(s) { undoStack.push(s); if (undoStack.length > 60) undoStack.shift(); redoStack.length = 0; }
+function checkpoint() { pushUndo(snap()); }
+function loadState(s) { state = s; N = state.nodes; rebuild(); }
+function undo() {
+  if (editing) commitEdit();
+  if (!undoStack.length) { toast('Nothing to undo'); return; }
+  redoStack.push(snap()); loadState(JSON.parse(undoStack.pop())); scheduleSave(); toast('Undo');
+}
+function redo() {
+  if (!redoStack.length) { toast('Nothing to redo'); return; }
+  undoStack.push(snap()); loadState(JSON.parse(redoStack.pop())); scheduleSave(); toast('Redo');
+}
+
+/* ---------------- save / load ---------------- */
+let saveTimer = 0;
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 250); }
+function saveNow() {
+  const data = JSON.stringify(state);
+  if (NATIVE) post({type:'save', data});
+  else { try { localStorage.setItem(STORE_KEY, data); } catch (_) {} }
+}
+function sanitize(s) {
+  if (!s || typeof s !== 'object' || !s.nodes || typeof s.nodes !== 'object') return null;
+  const num = (v, d) => Number.isFinite(+v) && v !== null && v !== '' ? +v : d;
+  const out = {v:1, seq:Math.max(1, num(s.seq, 1)), nodes:{}, extras:[]};
+  for (const k in s.nodes) {
+    const n = s.nodes[k]; if (!n || typeof n !== 'object') continue;
+    const id = String(n.id || k);
+    out.nodes[id] = {id, text:String(n.text == null ? '' : n.text).slice(0, 4000),
+      x:num(n.x, 300), y:num(n.y, 120), w:clamp(num(n.w, 170), 60, 900), h:clamp(num(n.h, 44), 30, 900),
+      parent:n.parent ? String(n.parent) : null, rx:num(n.rx, 0), ry:num(n.ry, 90),
+      collapsed:!!n.collapsed, color:COLORS.includes(n.color) ? n.color : 'paper',
+      style:STYLES.some((t) => t.id === n.style) ? n.style : 'arrow', fs:clamp(num(n.fs, 15), 9, 48)};
+  }
+  for (const x of (Array.isArray(s.extras) ? s.extras : []))
+    if (x && out.nodes[x.from] && out.nodes[x.to] && x.from !== x.to)
+      out.extras.push({from:String(x.from), to:String(x.to), style:STYLES.some((t) => t.id === x.style) ? x.style : 'dashed'});
+  let mx = 0;
+  for (const id in out.nodes) { const m = /^n([0-9a-z]+)$/.exec(id); if (m) mx = Math.max(mx, parseInt(m[1], 36)); }
+  out.seq = Math.max(out.seq, mx + 1);
+  return out;
+}
+function clearBoard() {
+  if (editing) commitEdit();
+  checkpoint();
+  state = {v:1, seq:state.seq, nodes:{}, extras:[]}; N = state.nodes;
+  rebuild(); scheduleSave();
+  toast('Board cleared. ⌘Z brings it back.');
+}
+
+/* ---------------- the PJ example ---------------- */
+function loadExample(quiet) {
+  if (editing) commitEdit();
+  if (Object.keys(N).length) checkpoint();
+  state = {v:1, seq:1, nodes:{}, extras:[]}; N = state.nodes;
+  for (const id in rt) { rt[id].el.remove(); delete rt[id]; }
+  const T = (text, o, ch) => ({text, o:o || {}, ch:ch || []});
+  const tree =
+    T('Personal Jurisdiction', {color:'ink'}, [
+      T('1 · A statute authorizes it', {color:'amber', style:'coil'}, [
+        T('Traditional bases: presence (tag), domicile, consent'),
+        T('Long-arm statute', {}, [
+          T('Reaches the limits of due process (KY since July 2024)'),
+          T('Enumerated acts only (old KY rule, Beach 2011)', {style:'dashed'}),
+        ]),
+      ]),
+      T('2 · The Constitution allows it (Due Process)', {color:'amber', style:'coil'}, [
+        T('Contacts', {color:'blue'}, [
+          T('Purposeful availment'),
+          T('Foreseeability: D should reasonably anticipate suit here'),
+        ]),
+        T('Relatedness', {color:'blue'}, [
+          T('Claim arises out of or relates to the contacts: specific'),
+          T('Unrelated claim: general, only where D is "at home"'),
+        ]),
+        T('Fairness', {color:'blue'}, [
+          T('Burden on D'),
+          T('Forum state’s interest'),
+          T('P’s interest in convenient relief'),
+        ]),
+      ]),
+    ]);
+  const dims = [{w:236, h:50, fs:19}, {w:226, h:46, fs:15}, {w:152, h:40, fs:13.5}, {w:118, h:38, fs:12}];
+  const add = (t, parent, d) => {
+    const dm = dims[Math.min(d, 3)], id = uid();
+    N[id] = {id, text:t.text, x:0, y:0, w:dm.w, h:dm.h, parent, rx:0, ry:0, collapsed:false,
+             color:t.o.color || 'paper', style:t.o.style || 'arrow', fs:dm.fs};
+    t.ch.forEach((c, i) => { const cid = add(c, id, d + 1); N[cid].rx = i; });
+    return id;
+  };
+  const root = add(tree, null, 0);
+  N[root].x = W / 2; N[root].y = clamp(Math.round(H * 0.07), 24, 80);
+  rebuild();
+  tidy(root, true);
+  for (const id of order) { const n = N[id]; if (n.parent) { const p = N[n.parent]; n.x = p.x + n.rx; n.y = p.y + n.ry; } }
+  N[root].collapsed = true;
+  applyVisibility(); paint(root); render(); scheduleSave();
+  setTimeout(() => { if (N[root] && N[root].collapsed) expand(root, true); }, 650);
+  if (!quiet) toast('Click the top box to snap its lid. Drag anything to swing it.');
+}
+
+/* ---------------- toast / help / busy ---------------- */
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1700);
+}
+function toggleHelp(force) { helpEl.hidden = force === undefined ? !helpEl.hidden : !force; }
+let busyState = false;
+function setBusy() {
+  const b = !!(gesture || editing);
+  if (b !== busyState) { busyState = b; post({type:'busy', value:b}); }
+}
+
+/* ---------------- pointer ---------------- */
+let gesture = null, hoverNode = null, hoverWire = null, sel = null, lastTap = null, pendingToggle = 0, px = 0, py = 0;
+function nodeAt(target) {
+  const el = target && target.closest ? target.closest('.node') : null;
+  return el && !el.classList.contains('gone') && N[el.dataset.id] ? el.dataset.id : null;
+}
+function dropTarget(x, y, ex) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const n = el.closest && el.closest('.node');
+    if (n && !n.classList.contains('gone') && n.dataset.id !== ex && N[n.dataset.id]) return n.dataset.id;
+  }
+  return null;
+}
+let litTarget = null;
+function lightTarget(id) {
+  if (id === litTarget) return;
+  if (litTarget && rt[litTarget]) rt[litTarget].el.classList.remove('target');
+  litTarget = id;
+  if (id && rt[id]) rt[id].el.classList.add('target');
+}
+const isChrome = (t) => !!(t && t.closest && t.closest('#bar, #help, #toast'));
+
+window.addEventListener('pointerdown', (e) => {
+  if (isChrome(e.target)) return;
+  px = e.clientX; py = e.clientY;
+  post({type:'engage'});
+  if (editing) {
+    const r = rt[editing];
+    if (r && r.el.contains(e.target) && e.target.closest('.txt')) return;   // let the caret land
+    commitEdit();
+  }
+  e.preventDefault();
+  if (gesture) endGesture();
+  const id = nodeAt(e.target);
+  const g = {sx:px, sy:py, moved:false, id, shift:e.shiftKey, type:'empty'};
+  if (id && (e.target.closest('.handle') || e.shiftKey)) g.type = 'wire';
+  else if (id) g.type = 'press';
+  else { const w = wireAt(px, py); if (w) { g.type = 'wirepress'; g.wire = w; } }
+  gesture = g;
+  try { document.documentElement.setPointerCapture(e.pointerId); } catch (_) {}
+  setBusy(); wake();
+});
+window.addEventListener('pointermove', (e) => {
+  px = e.clientX; py = e.clientY;
+  const g = gesture;
+  if (!g) { hoverUpdate(e); return; }
+  if (e.buttons === 0 && e.pointerType === 'mouse') { endGesture(); return; }  // lost the release somewhere
+  const dx = px - g.sx, dy = py - g.sy;
+  if (!g.moved && dx * dx + dy * dy > 16) { g.moved = true; startMove(g); }
+  if (!g.moved) return;
+  if (g.type === 'drag') { const r = rt[g.id]; if (r && r.drag) { r.drag.tx = px - g.ox; r.drag.ty = py - g.oy; } wake(); }
+  else if (g.type === 'wire') { lightTarget(dropTarget(px, py, g.id)); wake(); }
+  else if (g.type === 'band') {
+    Object.assign(bandEl.style, {display:'block', left:Math.min(g.sx, px) + 'px', top:Math.min(g.sy, py) + 'px',
+      width:Math.abs(dx) + 'px', height:Math.abs(dy) + 'px'});
+  }
+});
+window.addEventListener('pointerup', (e) => { if (gesture) { px = e.clientX; py = e.clientY; endGesture(); } });
+window.addEventListener('pointercancel', () => { if (gesture) endGesture(); });
+window.addEventListener('blur', () => { if (gesture) endGesture(); });
+
+function startMove(g) {
+  clearTimeout(pendingToggle); pendingToggle = 0; lastTap = null;
+  if (g.type === 'press') {
+    const r = rt[g.id];
+    if (!r || r.mode === 'in' || r.mode === 'gone') { g.type = 'none'; return; }
+    checkpoint();
+    g.type = 'drag'; sel = g.id;
+    g.ox = g.sx - N[g.id].x; g.oy = g.sy - N[g.id].y;
+    r.drag = {tx:N[g.id].x, ty:N[g.id].y};
+    r.el.classList.add('dragging'); body.classList.add('dragging');
+  } else if (g.type === 'empty' || g.type === 'wirepress') {
+    g.type = 'band';
+  } else if (g.type === 'wire') {
+    if (rt[g.id]) rt[g.id].el.classList.add('wiring');
+    body.classList.add('wiring');
+  }
+}
+function endGesture() {
+  const g = gesture; gesture = null;
+  body.classList.remove('dragging', 'wiring');
+  bandEl.style.display = 'none';
+  if (!g) return;
+  if (g.type === 'press') onNodeClick(g.id, g.shift);
+  else if (g.type === 'drag') {
+    const n = N[g.id], r = rt[g.id];
+    if (n && r && r.drag) {
+      r.el.classList.remove('dragging');
+      if (n.parent) { const p = N[n.parent]; n.rx = r.drag.tx - p.x; n.ry = r.drag.ty - p.y; restructure(); }
+      else { r.vx = clamp(r.vx, -650, 650); r.vy = clamp(r.vy, -650, 650); }
+      r.drag = null;
+    }
+    scheduleSave();
+  } else if (g.type === 'wire') {
+    if (rt[g.id]) rt[g.id].el.classList.remove('wiring');
+    lightTarget(null);
+    if (!g.moved) onNodeClick(g.id, true); else finishWire(g);
+  } else if (g.type === 'band') finishBand(g);
+  else if (g.type === 'wirepress') dialWire(g.wire, 1);
+  else if (g.type === 'empty') onEmptyTap(g.sx, g.sy);
+  setBusy(); wake(); render();
+}
+function onNodeClick(id, shift) {
+  if (!N[id]) return;
+  sel = id;
+  const t = performance.now();
+  if (lastTap && lastTap.id === id && t - lastTap.t < 340 && Math.hypot(px - lastTap.x, py - lastTap.y) < 8) {
+    lastTap = null; clearTimeout(pendingToggle); pendingToggle = 0;
+    startEdit(id); return;
+  }
+  lastTap = {id, t, x:px, y:py};
+  if (kids[id].length) {
+    clearTimeout(pendingToggle);
+    pendingToggle = setTimeout(() => { pendingToggle = 0; toggle(id, shift); }, 240);
+  }
+}
+function onEmptyTap(x, y) {
+  const t = performance.now();
+  if (lastTap && !lastTap.id && t - lastTap.t < 340 && Math.hypot(x - lastTap.x, y - lastTap.y) < 8) {
+    lastTap = null; checkpoint();
+    startEdit(addNode({x, y:y - 22, w:170, h:44, fs:15}), true);
+    return;
+  }
+  lastTap = {id:null, t, x, y}; sel = null;
+}
+function finishBand(g) {
+  const x0 = Math.min(g.sx, px), y0 = Math.min(g.sy, py), bw = Math.abs(px - g.sx), bh = Math.abs(py - g.sy);
+  if (bw < 24 && bh < 16) return;
+  checkpoint();
+  const w = clamp(Math.round(bw), 90, 560), h = clamp(Math.round(bh), 40, 420);
+  startEdit(addNode({x:x0 + bw / 2, y:y0, w, h, fs:clamp(Math.round(h / 3.1), 13, 26)}), true);
+}
+function finishWire(g) {
+  const src = g.id; if (!N[src]) return;
+  const tgt = dropTarget(px, py, src);
+  if (tgt) {
+    const tn = N[tgt];
+    if (!tn.parent && !isAncestor(tgt, src)) {
+      checkpoint();
+      tn.parent = src; tn.rx = tn.x - N[src].x; tn.ry = tn.y - N[src].y;
+      if (N[src].collapsed) { N[src].collapsed = false; }
+      restructure(); paint(src);
+      toast('Tied on. Click the string to dial its style.');
+    } else if (tn.parent !== src && N[src].parent !== tgt &&
+               !state.extras.some((x) => (x.from === src && x.to === tgt) || (x.from === tgt && x.to === src))) {
+      checkpoint();
+      state.extras.push({from:src, to:tgt, style:'dashed'});
+      toast('Cross-link added. Click it to dial the style.');
+    }
+    scheduleSave();
+  } else {
+    if (N[src].collapsed) expand(src, false);
+    checkpoint();
+    const p = N[src];
+    startEdit(addNode({parent:src, x:px, y:py, rx:px - p.x, ry:py - p.y, w:150, h:40, fs:14}), true);
+  }
+}
+function hoverUpdate(e) {
+  const id = nodeAt(e.target);
+  hoverNode = id;
+  const w = id ? null : wireAt(px, py);
+  if (!sameWire(w, hoverWire)) { hoverWire = w; body.classList.toggle('on-wire', !!w); render(); }
+}
+
+/* ---------------- wheel: dial colors and string styles ---------------- */
+let wheelAcc = 0, wheelKey = '';
+window.addEventListener('wheel', (e) => {
+  if (isChrome(e.target) || editing) return;
+  const id = nodeAt(e.target), w = id ? null : wireAt(e.clientX, e.clientY);
+  if (!id && !w) return;
+  e.preventDefault();
+  const key = id ? 'n:' + id : 'w:' + w.kind + (w.id || w.i);
+  if (key !== wheelKey) { wheelKey = key; wheelAcc = 0; }
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+  wheelAcc += (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX) * unit;
+  while (Math.abs(wheelAcc) >= 40) {
+    const d = Math.sign(wheelAcc); wheelAcc -= d * 40;
+    if (id) cycleColor(id, d); else dialWire(w, d);
+  }
+}, {passive:false});
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/* ---------------- keys (matched on e.code so ⌃⌥ held down still works) ---------------- */
+board.addEventListener('keydown', (e) => {
+  if (!editing) return;
+  e.stopPropagation();
+  if (e.isComposing) return;
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
+  else if (e.key === 'Escape') { e.preventDefault(); commitEdit(); }
+  else if (e.key === 'Tab') { e.preventDefault(); const id = editing; commitEdit(); if (N[id]) addChild(id); }
+});
+board.addEventListener('input', (e) => { const el = e.target.closest && e.target.closest('.node'); if (el) remeasure(el.dataset.id); });
+board.addEventListener('paste', (e) => {
+  if (!editing) return;
+  e.preventDefault();
+  const text = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+  document.execCommand('insertText', false, text);
+});
+window.addEventListener('keydown', (e) => {
+  if (editing) return;
+  const c = e.code, mod = e.metaKey || e.ctrlKey;
+  if (c === 'KeyZ' && mod) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (c === 'KeyY' && mod) { e.preventDefault(); redo(); return; }
+  if (c === 'Slash' && e.shiftKey) { e.preventDefault(); toggleHelp(); return; }
+  if (c === 'Escape') { toggleHelp(false); return; }
+  const id = hoverNode && N[hoverNode] ? hoverNode : sel && N[sel] ? sel : null;
+  if (c === 'Backspace' || c === 'Delete') {
+    e.preventDefault();
+    if (hoverWire && !hoverNode) deleteWire(hoverWire); else if (id) deleteNode(id);
+    return;
+  }
+  if (!id || e.metaKey) return;
+  if (c === 'KeyC') cycleColor(id, e.shiftKey ? -1 : 1);
+  else if (c === 'Tab') { e.preventDefault(); addChild(id); }
+  else if (c === 'Enter' || c === 'F2') { e.preventDefault(); startEdit(id); }
+  else if (c === 'Space') { e.preventDefault(); toggle(id, e.shiftKey); }
+  else if (c === 'KeyT') { checkpoint(); tidy(id); wake(); scheduleSave(); toast('Tidied'); }
+});
+
+/* ---------------- web chrome ---------------- */
+document.getElementById('bar').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'example') loadExample();
+  else if (act === 'tidy') { checkpoint(); tidyAll(); toast('Tidied'); }
+  else if (act === 'clear') clearBoard();
+  else if (act === 'help') toggleHelp();
+  else if (act === 'export') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 1)], {type:'application/json'}));
+    a.download = 'slinky-board.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } else if (act === 'import') fileEl.click();
+  b.blur();
+});
+fileEl.addEventListener('change', () => {
+  const f = fileEl.files && fileEl.files[0]; if (!f) return;
+  f.text().then((txt) => {
+    let s = null; try { s = sanitize(JSON.parse(txt)); } catch (_) {}
+    if (!s) { toast('That file is not a Slinky board'); return; }
+    checkpoint(); loadState(s); scheduleSave(); toast('Board imported');
+  });
+  fileEl.value = '';
+});
+
+/* ---------------- native bridge ---------------- */
+window.slinky = {
+  setActive(on) {
+    body.classList.toggle('active', !!on); body.classList.toggle('passive', !on);
+    if (!on) { hoverNode = null; if (hoverWire) { hoverWire = null; body.classList.remove('on-wire'); render(); } }
+  },
+  clear: clearBoard,
+  loadExample: () => loadExample(),
+  tidy: () => { checkpoint(); tidyAll(); },
+  undo, redo,
+  get state() { return state; },
+  get runtime() { return rt; },
+};
+
+/* ---------------- boot ---------------- */
+window.addEventListener('resize', resize);
+resize();
+let saved = null;
+try {
+  const raw = NATIVE ? window.SLINKY_SAVED_TEXT : localStorage.getItem(STORE_KEY);
+  saved = raw ? sanitize(JSON.parse(raw)) : null;
+} catch (_) { saved = null; }
+if (saved && Object.keys(saved.nodes).length) loadState(saved);
+else loadExample();
+})();
+</script>
+</body>
+</html>
