@@ -185,14 +185,19 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func setActive(_ on: Bool) {
         active = on
         window.ignoresMouseEvents = !on
+        if on && !engaged {
+            // Remember who had focus before the grab, while that app is still frontmost.
+            let front = NSWorkspace.shared.frontmostApplication
+            previousApp = front != NSRunningApplication.current ? front : nil
+        }
         web.evaluateJavaScript("window.slinky && window.slinky.setActive(\(on))", completionHandler: nil)
         // Holding the chord alone takes no focus, so a ⌃⌥ shortcut meant for another app still reaches it.
         // Focus moves only when you actually click the board (see engage), and goes back when you let go.
-        if !on && engaged {
-            engaged = false
-            if let prev = previousApp, prev != NSRunningApplication.current {
+        if !on {
+            if engaged, let prev = previousApp, prev != NSRunningApplication.current {
                 prev.activate(options: [])
             }
+            engaged = false
             previousApp = nil
         }
     }
@@ -200,8 +205,10 @@ final class SlinkyApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func engage() {
         guard !engaged else { return }
         engaged = true
-        let front = NSWorkspace.shared.frontmostApplication
-        if front != NSRunningApplication.current { previousApp = front }
+        if previousApp == nil {
+            let front = NSWorkspace.shared.frontmostApplication
+            if front != NSRunningApplication.current { previousApp = front }
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

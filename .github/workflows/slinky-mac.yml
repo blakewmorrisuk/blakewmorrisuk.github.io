@@ -23,3 +23,21 @@ jobs:
         with:
           name: Slinky
           path: slinky/mac/build/Slinky.zip
+      - name: Launch check
+        run: |
+          mkdir -p "$HOME/Library/Application Support/Slinky"
+          cat > "$HOME/Library/Application Support/Slinky/board.json" <<'JSON'
+          {"v":2,"seq":9,"blocks":{"b1":{"id":"b1","x":160,"y":140,"w":220,"h":64,"text":"Slinky launched"},"b2":{"id":"b2","x":160,"y":300,"w":220,"h":64,"text":"Board loaded from disk"}},"lines":{"l3":{"id":"l3","from":"b1","fromSide":"bottom","to":"b2","end":null,"style":"arrow"}}}
+          JSON
+          open slinky/mac/build/Slinky.app
+          sleep 8
+          screencapture -x launch.png || echo "screencapture was refused"
+          pgrep -x Slinky
+          echo "Slinky is running"
+          pkill -x Slinky || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launch-screenshot
+          path: launch.png
+          if-no-files-found: warn
